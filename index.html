@@ -2,18 +2,158 @@
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Consulta CNPJ</title>
-<style>
-/* CSS */
-</style>
+<script src="https://cdn.tailwindcss.com"></script>
 </head>
-<body>
+<body class="bg-slate-100 min-h-screen">
+<div class="max-w-7xl mx-auto p-6">
+  <div class="bg-white rounded-3xl shadow-xl p-6">
+    <h1 class="text-3xl font-bold">Consulta CNPJ</h1>
+    <p class="text-slate-500 mt-2">API pública CNPJ.WS</p>
 
-<!-- Interface -->
+    <div class="flex flex-col md:flex-row gap-3 mt-6">
+      <input id="cnpj" class="flex-1 border rounded-xl px-4 py-3" placeholder="00.000.000/0000-00">
+      <button onclick="consultar()" class="bg-blue-600 text-white px-6 py-3 rounded-xl">Consultar</button>
+    </div>
+
+    <div id="error"></div>
+    <div id="loading" class="hidden mt-4">Consultando...</div>
+    <div id="resultado"></div>
+  </div>
+</div>
 
 <script>
-// Javascript
-</script>
+let ultimoJson=null;
 
+function mascaraCNPJ(v){
+ let n=v.replace(/\D/g,'').slice(0,14);
+ n=n.replace(/^(\d{2})(\d)/,'$1.$2');
+ n=n.replace(/^(\d{2})\.(\d{3})(\d)/,'$1.$2.$3');
+ n=n.replace(/\.(\d{3})(\d)/,'.$1/$2');
+ n=n.replace(/(\d{4})(\d)/,'$1-$2');
+ return n;
+}
+
+document.getElementById('cnpj').addEventListener('input',e=>{
+ e.target.value=mascaraCNPJ(e.target.value);
+});
+
+function money(v){
+ if(v==null||v==="") return "-";
+ return Number(v).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+}
+
+function formatValue(v){
+ if(typeof v==="boolean") return v?"Sim":"Não";
+ if(typeof v==="string"){
+   if(/^\d{8}$/.test(v)) return v.replace(/(\d{5})(\d{3})/,'$1-$2');
+   if(/^\d{14}$/.test(v)) return v.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/,'$1.$2.$3/$4-$5');
+   if(/^\d{4}-\d{2}-\d{2}/.test(v)){
+      try{return new Date(v).toLocaleDateString('pt-BR')}catch(e){}
+   }
+ }
+ return String(v);
+}
+
+function countFields(obj){
+ let c=0;
+ (function walk(x){
+   if(x===null||x===undefined) return;
+   if(typeof x==='object') Object.values(x).forEach(walk);
+   else if(x!=="") c++;
+ })(obj);
+ return c;
+}
+
+function renderJson(data){
+ if(data===null||data===undefined) return '<span class="text-slate-400">null</span>';
+ if(typeof data!=="object") return '<span>'+formatValue(data)+'</span>';
+
+ if(Array.isArray(data)){
+   return data.map((item,i)=>`<div class="border-l-4 border-blue-400 pl-3 my-2"><b>Item ${i+1}</b>${renderJson(item)}</div>`).join('');
+ }
+
+ return Object.entries(data).map(([k,v])=>
+ `<div class="border rounded-xl p-3 my-2 bg-white">
+   <div class="font-semibold text-blue-700">${k}</div>
+   <div class="mt-2">${renderJson(v)}</div>
+ </div>`).join('');
+}
+
+function card(t,v){
+ return `<div class="border rounded-2xl p-4">
+   <div class="text-sm text-slate-500">${t}</div>
+   <div class="font-semibold">${v||'-'}</div>
+ </div>`;
+}
+
+async function consultar(){
+ const cnpj=document.getElementById('cnpj').value.replace(/\D/g,'');
+ const error=document.getElementById('error');
+ const loading=document.getElementById('loading');
+ const resultado=document.getElementById('resultado');
+
+ error.innerHTML='';
+ resultado.innerHTML='';
+
+ if(cnpj.length!==14){
+   error.innerHTML='<div class="bg-red-100 text-red-700 p-4 rounded-xl mt-4">CNPJ inválido</div>';
+   return;
+ }
+
+ loading.classList.remove('hidden');
+
+ try{
+   const r=await fetch(`https://publica.cnpj.ws/cnpj/${cnpj}`);
+   if(!r.ok) throw new Error('CNPJ não encontrado');
+   const data=await r.json();
+   ultimoJson=data;
+
+   const est=data.estabelecimento||{};
+
+   resultado.innerHTML=`
+   <div class="grid md:grid-cols-3 gap-4 mt-6">
+     ${card('Razão Social',data.razao_social)}
+     ${card('Fantasia',est.nome_fantasia)}
+     ${card('Situação',est.situacao_cadastral)}
+     ${card('Cidade/UF',`${est.cidade?.nome||''}/${est.estado?.sigla||''}`)}
+     ${card('Telefone',est.telefone1||'-')}
+     ${card('E-mail',est.email||'-')}
+     ${card('Capital Social',money(data.capital_social))}
+     ${card('CNAE',est.atividade_principal?.descricao||est.cnae_fiscal_descricao||'-')}
+     ${card('Campos preenchidos',countFields(data))}
+   </div>
+
+   <div class="flex gap-2 mt-6">
+     <button onclick="toggleJson()" class="bg-slate-800 text-white px-4 py-2 rounded-lg">Ver/Ocultar JSON</button>
+     <button onclick="copiarJson()" class="bg-green-600 text-white px-4 py-2 rounded-lg">Copiar JSON</button>
+   </div>
+
+   <pre id="jsonraw" class="hidden mt-4 bg-slate-900 text-green-400 p-4 rounded-xl overflow-auto"></pre>
+
+   <h2 class="text-2xl font-bold mt-8 mb-4">Estrutura Completa</h2>
+   <div>${renderJson(data)}</div>
+   `;
+
+   document.getElementById('jsonraw').textContent=JSON.stringify(data,null,2);
+
+ }catch(e){
+   error.innerHTML=`<div class="bg-red-100 text-red-700 p-4 rounded-xl mt-4">${e.message}</div>`;
+ }finally{
+   loading.classList.add('hidden');
+ }
+}
+
+function toggleJson(){
+ document.getElementById('jsonraw').classList.toggle('hidden');
+}
+
+function copiarJson(){
+ if(!ultimoJson) return;
+ navigator.clipboard.writeText(JSON.stringify(ultimoJson,null,2));
+ alert('JSON copiado!');
+}
+</script>
 </body>
 </html>
