@@ -3,28 +3,38 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Consulta CNPJ</title>
+<title>Consulta CNPJ Pro</title>
 <script src="https://cdn.tailwindcss.com"></script>
 </head>
-<body class="bg-slate-100 min-h-screen">
-<div class="max-w-7xl mx-auto p-6">
-  <div class="bg-white rounded-3xl shadow-xl p-6">
-    <h1 class="text-3xl font-bold">Consulta CNPJ</h1>
-    <p class="text-slate-500 mt-2">API pública CNPJ.WS</p>
+<body class="bg-gray-100 min-h-screen"><div class="max-w-7xl mx-auto p-6">
+<div class="bg-white rounded-3xl shadow-2xl overflow-hidden">
 
-    <div class="flex flex-col md:flex-row gap-3 mt-6">
-      <input id="cnpj" class="flex-1 border rounded-xl px-4 py-3" placeholder="00.000.000/0000-00">
-      <button onclick="consultar()" class="bg-blue-600 text-white px-6 py-3 rounded-xl">Consultar</button>
-    </div>
+<div class="bg-gradient-to-r from-red-600 to-red-700 rounded-2xl p-6 mb-6 text-center">
+    <img src="https://lh3.googleusercontent.com/d/1uD19Ne-GTmhgBC0swzwyOSZ30mmmflCS"
+         class="mx-auto mb-4"
+         style="max-width:180px;">
+    <h1 class="text-3xl font-bold text-white">
+        Consulta Empresarial de CNPJ
+    </h1>
+</div>
 
-    <div id="error"></div>
-    <div id="loading" class="hidden mt-4">Consultando...</div>
-    <div id="resultado"></div>
-  </div>
+<div class="bg-gray-50 border-y p-6">
+    <div class="flex flex-col md:flex-row gap-3">
+<input id="cnpj" class="flex-1 border rounded-xl px-4 py-3" placeholder="00.000.000/0000-00">
+<button
+onclick="consultar()"
+class="bg-red-600 hover:bg-red-700 transition-all text-white px-6 py-3 rounded-xl">
+Consultar
+</button></div>
+
+<div id="error"></div>
+<div id="loading" class="hidden mt-4 text-red-600 font-semibold">Consultando...</div>
+<div id="resultado"></div>
+
+</div>
 </div>
 
 <script>
-let ultimoJson=null;
 
 function mascaraCNPJ(v){
  let n=v.replace(/\D/g,'').slice(0,14);
@@ -39,104 +49,164 @@ document.getElementById('cnpj').addEventListener('input',e=>{
  e.target.value=mascaraCNPJ(e.target.value);
 });
 
-function money(v){
- if(v==null||v==="") return "-";
+document.getElementById('cnpj').addEventListener('keypress',e=>{
+ if(e.key==='Enter'){
+   consultar();
+ }
+});
+
+function moeda(v){
+ if(!v) return "-";
  return Number(v).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
 }
 
-function formatValue(v){
- if(typeof v==="boolean") return v?"Sim":"Não";
- if(typeof v==="string"){
-   if(/^\d{8}$/.test(v)) return v.replace(/(\d{5})(\d{3})/,'$1-$2');
-   if(/^\d{14}$/.test(v)) return v.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/,'$1.$2.$3/$4-$5');
-   if(/^\d{4}-\d{2}-\d{2}/.test(v)){
-      try{return new Date(v).toLocaleDateString('pt-BR')}catch(e){}
-   }
- }
- return String(v);
+function dataBR(v){
+ if(!v) return "-";
+ try{return new Date(v).toLocaleDateString('pt-BR');}
+ catch{return v;}
 }
 
-function countFields(obj){
- let c=0;
- (function walk(x){
-   if(x===null||x===undefined) return;
-   if(typeof x==='object') Object.values(x).forEach(walk);
-   else if(x!=="") c++;
- })(obj);
- return c;
-}
-
-function renderJson(data){
- if(data===null||data===undefined) return '<span class="text-slate-400">null</span>';
- if(typeof data!=="object") return '<span>'+formatValue(data)+'</span>';
-
- if(Array.isArray(data)){
-   return data.map((item,i)=>`<div class="border-l-4 border-blue-400 pl-3 my-2"><b>Item ${i+1}</b>${renderJson(item)}</div>`).join('');
- }
-
- return Object.entries(data).map(([k,v])=>
- `<div class="border rounded-xl p-3 my-2 bg-white">
-   <div class="font-semibold text-blue-700">${k}</div>
-   <div class="mt-2">${renderJson(v)}</div>
- </div>`).join('');
+function badgeSituacao(v){
+ const ok=['ATIVA','ATIVO'];
+ const ativo=ok.includes(String(v).toUpperCase());
+ return `<span class="${ativo?'bg-green-100 text-green-700':'bg-red-100 text-red-700'} px-3 py-1 rounded-full font-semibold">${v||'-'}</span>`;
 }
 
 function card(t,v){
- return `<div class="border rounded-2xl p-4">
+ return `
+ <div class="bg-white border border-gray-200 rounded-2xl p-4 shadow-sm hover:shadow-md transition-all">
    <div class="text-sm text-slate-500">${t}</div>
-   <div class="font-semibold">${v||'-'}</div>
+   <div class="font-semibold mt-1">${v||'-'}</div>
  </div>`;
 }
 
+function renderSocios(socios){
+ if(!socios || !socios.length){
+   return '<div class="text-slate-500">Nenhum sócio informado.</div>';
+ }
+
+ return socios.map(s=>`
+<div class="border-l-4 border-red-600 rounded-2xl p-4 bg-white shadow-sm">
+   <div class="font-bold text-lg">${s.nome || '-'}</div>
+   <div class="text-slate-600">${s.qualificacao_socio?.descricao || s.qualificacao || '-'}</div>
+   <div class="text-sm text-slate-500 mt-2">
+      Entrada: ${dataBR(s.data_entrada_sociedade)}
+   </div>
+ </div>
+ `).join('');
+}
+
+
 async function consultar(){
+
  const cnpj=document.getElementById('cnpj').value.replace(/\D/g,'');
+
  const error=document.getElementById('error');
- const loading=document.getElementById('loading');
  const resultado=document.getElementById('resultado');
+ const loading=document.getElementById('loading');
 
  error.innerHTML='';
  resultado.innerHTML='';
 
  if(cnpj.length!==14){
-   error.innerHTML='<div class="bg-red-100 text-red-700 p-4 rounded-xl mt-4">CNPJ inválido</div>';
+   error.innerHTML='<div class="bg-red-100 text-red-700 p-4 rounded-xl mt-4">Informe um CNPJ válido.</div>';
    return;
  }
 
  loading.classList.remove('hidden');
 
  try{
-   const r=await fetch(`https://publica.cnpj.ws/cnpj/${cnpj}`);
-   if(!r.ok) throw new Error('CNPJ não encontrado');
-   const data=await r.json();
-   ultimoJson=data;
 
-   const est=data.estabelecimento||{};
+   const r=await fetch(`https://publica.cnpj.ws/cnpj/${cnpj}`);
+
+   if(!r.ok){
+     throw new Error('Não foi possível localizar este CNPJ.');
+   }
+
+   const data=await r.json();
+
+   const est=data.estabelecimento || {};
+
+   let ie='ISENTO';
+
+   if(est.inscricoes_estaduais && est.inscricoes_estaduais.length){
+      ie=est.inscricoes_estaduais.map(i=>i.inscricao_estadual || i.numero).filter(Boolean).join('<br>');
+   }
+
+const enderecoCompleto =
+`${est.tipo_logradouro || ''} ${est.logradouro || ''},
+${est.numero || 'S/N'}
+${est.complemento ? ' - ' + est.complemento : ''}
+${est.bairro ? ' - ' + est.bairro : ''}`;
 
    resultado.innerHTML=`
-   <div class="grid md:grid-cols-3 gap-4 mt-6">
-     ${card('Razão Social',data.razao_social)}
-     ${card('Fantasia',est.nome_fantasia)}
-     ${card('Situação',est.situacao_cadastral)}
-     ${card('Cidade/UF',`${est.cidade?.nome||''}/${est.estado?.sigla||''}`)}
-     ${card('Telefone',est.telefone1||'-')}
-     ${card('E-mail',est.email||'-')}
-     ${card('Capital Social',money(data.capital_social))}
-     ${card('CNAE',est.atividade_principal?.descricao||est.cnae_fiscal_descricao||'-')}
-     ${card('Campos preenchidos',countFields(data))}
+
+   <h2 class="text-2xl font-bold mt-8 mb-4 text-red-600 border-b pb-2">Resumo Executivo</h2>
+
+   <div class="grid md:grid-cols-3 gap-4">
+
+   ${card('Razão Social',data.razao_social)}
+   ${card(
+  'Nome Fantasia',
+  est.nome_fantasia || 'Não possui'
+)}
+   ${card('CNPJ',document.getElementById('cnpj').value)}
+   ${card('Situação',badgeSituacao(est.situacao_cadastral))}
+${card(
+  'Status da Empresa',
+  String(est.situacao_cadastral || '')
+    .trim()
+    .toUpperCase() === 'ATIVA'
+      ? '🟢 Empresa Ativa'
+      : `🔴 ${est.situacao_cadastral || 'Situação não informada'}`
+)}   ${card('Data de Abertura',dataBR(est.data_inicio_atividade || data.data_inicio_atividade))}
+   ${card('Porte',data.porte?.descricao)}
+   ${card('Capital Social',moeda(data.capital_social))}
+   ${card(
+  'Inscrição Estadual',
+  ie === 'ISENTO'
+    ? '<span class="text-orange-600 font-bold">ISENTO</span>'
+    : ie
+)}
+   ${card('Regime',data.simples?.optante ? 'Simples Nacional' : 'Não informado')}
+
    </div>
 
-   <div class="flex gap-2 mt-6">
-     <button onclick="toggleJson()" class="bg-slate-800 text-white px-4 py-2 rounded-lg">Ver/Ocultar JSON</button>
-     <button onclick="copiarJson()" class="bg-green-600 text-white px-4 py-2 rounded-lg">Copiar JSON</button>
+   <h2 class="text-2xl font-bold mt-10 mb-4 text-red-600 border-b pb-2">Localização</h2>
+
+   <div class="grid md:grid-cols-2 gap-4">
+
+   ${card('Endereço Completo', enderecoCompleto)}
+   ${card('Bairro', est.bairro)}
+   ${card('Cidade / UF', (est.cidade?.nome || '') + '/' + (est.estado?.sigla || ''))}
+   ${card('CEP', est.cep)}
+   ${card(
+  'Telefone',
+  est.telefone1
+    ? `(${est.ddd1 || ''}) ${est.telefone1}`
+    : '-'
+)}
+   ${card('E-mail', est.email || '-')}
+
    </div>
 
-   <pre id="jsonraw" class="hidden mt-4 bg-slate-900 text-green-400 p-4 rounded-xl overflow-auto"></pre>
+   <h2 class="text-2xl font-bold mt-10 mb-4 text-red-600 border-b pb-2">Atividade Econômica</h2>
 
-   <h2 class="text-2xl font-bold mt-8 mb-4">Estrutura Completa</h2>
-   <div>${renderJson(data)}</div>
+   <div class="bg-white border rounded-2xl p-4">
+   <div class="font-semibold">CNAE Principal</div>
+   <div>${est.atividade_principal?.descricao || est.cnae_fiscal_descricao || '-'}</div>
+   </div>
+
+   <h2 class="text-2xl font-bold mt-10 mb-4 text-red-600 border-b pb-2">
+  Quadro Societário
+</h2>
+
+   <div class="grid md:grid-cols-2 gap-4">
+   ${renderSocios(data.socios)}
+   </div>
+
    `;
 
-   document.getElementById('jsonraw').textContent=JSON.stringify(data,null,2);
 
  }catch(e){
    error.innerHTML=`<div class="bg-red-100 text-red-700 p-4 rounded-xl mt-4">${e.message}</div>`;
@@ -145,15 +215,28 @@ async function consultar(){
  }
 }
 
-function toggleJson(){
- document.getElementById('jsonraw').classList.toggle('hidden');
-}
 
-function copiarJson(){
- if(!ultimoJson) return;
- navigator.clipboard.writeText(JSON.stringify(ultimoJson,null,2));
- alert('JSON copiado!');
-}
 </script>
+<footer class="mt-12 bg-gradient-to-r from-red-600 to-red-700 text-white text-center p-6">
+    <div class="flex justify-center gap-4 mt-4">
+
+        <a href="https://www.instagram.com/soufastnet/">
+            <img src="https://lh3.googleusercontent.com/d/1pPQZWmFBxBbru5NJi6HXrZjp9pVIIEL9" width="24">
+        </a>
+
+        <a href="https://www.facebook.com/soufastnet">
+            <img src="https://lh3.googleusercontent.com/d/1K640H5mpMHgkpNLjb4Jig2-gUOTiXLCL" width="24">
+        </a>
+
+        <a href="https://www.youtube.com/@fastnetplay8486">
+            <img src="https://lh3.googleusercontent.com/d/168aKYgwSGGPHLEg1N2S90iM7AI8TweED" width="24">
+        </a>
+
+    </div>
+
+    <p class="text-xs mt-4">
+        © Fastnet Telecom
+    </p>
+</footer>
 </body>
 </html>
